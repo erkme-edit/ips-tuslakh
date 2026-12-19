@@ -1,0 +1,19 @@
+# Нууц
+.env
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# Эх PDF-үүд эзэмшигчдийн өмчлөл — repo-д оруулахгүй (README-ийн холбоосоос татна)
+data/docs/*.pdf
+
+# Анхаар: data/chroma/ (RAG индекс), risk_model.joblib нь
+# repo-д САНААТАЙГААР орно — Render дээр индексийг дахин бүтээвэл Gemini квот дуусна.
+
+# QA screenshot
+qa/shots/

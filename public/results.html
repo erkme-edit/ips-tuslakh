@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Загварын үр дүн — IPS туслах</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231B2A4A'/%3E%3Ctext x='16' y='21' font-family='Arial' font-weight='700' font-size='12' fill='white' text-anchor='middle'%3EIPS%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="results.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="logo" href="/" aria-label="IPS туслах — нүүр">
+        <span class="logo-mark">IPS</span><span class="logo-word">туслах</span>
+      </a>
+      <nav class="nav"><a class="nav-link" href="/">← Нүүр хуудас</a></nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero hero-sm">
+      <div class="wrap">
+        <h1>Загварын үр дүн</h1>
+        <p class="lead">IPS туслахын гурван хэсэг хэр сайн ажиллаж байгааг тоогоор харуулна: ML загвар, LLM-ийн ангилал, эх сурвалжаас хариулах (RAG).</p>
+      </div>
+    </section>
+
+    <!-- 1. ML -->
+    <section class="wrap section" aria-labelledby="ml-title">
+      <div class="card">
+        <h2 id="ml-title">1. ML загвар: эрсдэл даах чадвар</h2>
+        <p class="muted" id="ml-meta"></p>
+        <div id="ml-body"><p class="muted">Ачаалж байна…</p></div>
+      </div>
+    </section>
+
+    <!-- 2. LLM vs keyword -->
+    <section class="wrap section" aria-labelledby="llm-title">
+      <div class="card">
+        <h2 id="llm-title">2. LLM ба түлхүүр үгийн baseline</h2>
+        <p class="muted">30 тест профайлын эрсдэлийн профайл (Хамгаалалттай / Тэнцвэртэй / Өсөлтийн) болон зөрчлийг ангилсан дүн.</p>
+        <div id="llm-body"><p class="muted">Ачаалж байна…</p></div>
+      </div>
+    </section>
+
+    <!-- 3. RAG -->
+    <section class="wrap section" aria-labelledby="rag-title">
+      <div class="card">
+        <h2 id="rag-title">3. Эх сурвалжаас хариулах (RAG)</h2>
+        <p class="muted">Монголбанк, СЗХ, МХБ, хууль тогтоомжийн 20 PDF-ээс 20 асуултад хариулсан дүн.</p>
+        <div id="rag-body"><p class="muted">Ачаалж байна…</p></div>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="card glossary">
+        <h3>Нэр томьёо</h3>
+        <dl>
+          <div><dt>Accuracy</dt><dd>Нийт профайлын хэдэн хувийг зөв ангилсан бэ.</dd></div>
+          <div><dt>Macro F1</dt><dd>Ангилал бүр дээрх оноог тэнцүү жинтэй дундажилна. Цөөхөн ангиллыг (жишээ нь «Өндөр») орхивол буурна.</dd></div>
+          <div><dt>Зөрчлийн recall</dt><dd>Жинхэнэ зөрчилтэй хүмүүсийн хэдэн хувийг илрүүлсэн бэ.</dd></div>
+          <div><dt>Baseline</dt><dd>Харьцуулах энгийн арга: ML-д «үргэлж хамгийн олон ангиллыг таах», LLM-д «түлхүүр үгийн дүрэм».</dd></div>
+        </dl>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">Энэ нь сургалтын хэрэгсэл бөгөөд хөрөнгө оруулалтын зөвлөгөө биш. Загвар багц нь жишээ.</div>
+  </footer>
+</body>
+</html>

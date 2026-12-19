@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IPS туслах</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231B2A4A'/%3E%3Ctext x='16' y='21' font-family='Arial' font-weight='700' font-size='12' fill='white' text-anchor='middle'%3EIPS%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="logo" href="#top" aria-label="IPS туслах — нүүр">
+        <span class="logo-mark">IPS</span><span class="logo-word">туслах</span>
+      </a>
+      <div class="topbar-right">
+        <a class="nav-link" href="/results.html" aria-label="Загварын үр дүн"><span class="long">Загварын үр дүн</span><span class="short">Үр дүн</span></a>
+        <span id="demo-pill" class="pill pill-demo" hidden>Demo горим</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- 1. Нүүр -->
+    <section class="hero">
+      <div class="wrap">
+        <h1>IPS туслах</h1>
+        <p class="lead">Санхүүгийн зорилгоо өөрийнхөөрөө бичээд, хөрөнгө оруулалтын бодлогын баримт бичиг (IPS)-ийн жишээ төслийг хэдхэн секундэд аваарай.</p>
+        <button class="btn btn-primary" id="start-btn" type="button">Эхлэх</button>
+      </div>
+    </section>
+
+    <!-- 2. Оруулах -->
+    <section class="wrap section" id="input-section" aria-labelledby="input-title">
+      <div class="card">
+        <div class="card-head">
+          <h2 id="input-title">Таны зорилго, нөхцөл</h2>
+          <button class="btn btn-outline btn-sm" id="example-btn" type="button">Жишээгээр бөглөх</button>
+        </div>
+        <form id="ips-form" novalidate>
+          <label class="label" for="goal-text">Санхүүгийн зорилго, нөхцөлөө өөрийнхөөрөө бичээрэй</label>
+          <textarea id="goal-text" rows="6" required maxlength="2000" aria-describedby="goal-count"
+            placeholder="Жишээ нь: 3 жилийн дараа байр авна, сард 500 мянга хадгална. Мөнгөө алдахаас айдаг…"></textarea>
+          <div class="hint-row">
+            <p class="hint">Утас, регистр, имэйл, картын дугаар бичсэн бол бид илгээхээс өмнө автоматаар нууна. Таны текстийг хадгалахгүй.</p>
+            <span class="hint counter" id="goal-count">0/2000</span>
+          </div>
+
+          <details class="optional" id="optional">
+            <summary>Нэмэлт мэдээлэл <span class="muted">(сонголттой — ML эрсдэлийн оноонд хэрэглэнэ)</span></summary>
+            <div class="grid">
+              <div class="field"><label for="f-age">Нас</label><input id="f-age" type="number" min="18" max="100" inputmode="numeric"></div>
+              <div class="field"><label for="f-income">Сарын орлого (₮)</label><input id="f-income" type="number" min="0" inputmode="numeric"></div>
+              <div class="field"><label for="f-debt">Нийт өр (₮)</label><input id="f-debt" type="number" min="0" inputmode="numeric"></div>
+              <div class="field"><label for="f-savings">Хадгаламж, нөөц мөнгө (₮)</label><input id="f-savings" type="number" min="0" inputmode="numeric"></div>
+              <div class="field"><label for="f-kids">Хүүхдийн тоо</label><input id="f-kids" type="number" min="0" max="20" inputmode="numeric"></div>
+              <div class="field"><label for="f-edu">Боловсрол</label>
+                <select id="f-edu">
+                  <option>Бүрэн дунд бус</option>
+                  <option selected>Бүрэн дунд</option>
+                  <option>Дээд боловсролгүй коллеж</option>
+                  <option>Бакалавр ба түүнээс дээш</option>
+                </select>
+              </div>
+              <label class="check"><input id="f-home" type="checkbox"> Өөрийн байртай</label>
+              <label class="check"><input id="f-married" type="checkbox"> Гэрлэсэн</label>
+            </div>
+            <p class="hint">Нас, сарын орлогыг бөглөвөл ML оноо гарна. Цэвэр хөрөнгийг «хадгаламж − өр» гэж тооцно.</p>
+          </details>
+
+          <div class="actions">
+            <button class="btn btn-primary" id="submit-btn" type="submit">IPS гаргах</button>
+            <button class="btn btn-outline" id="reset-btn" type="button">Дахин эхлэх</button>
+          </div>
+          <p class="error" id="form-error" role="alert" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- 3. Үр дүн -->
+    <section class="wrap section" id="result-section" aria-live="polite" hidden>
+      <p class="demo-note" id="analyze-demo" hidden></p>
+
+      <div class="card" id="profile-card">
+        <div class="card-head">
+          <h2>Таны IPS</h2>
+          <span class="badge" id="profile-badge"></span>
+        </div>
+        <div class="levels">
+          <div class="level"><span class="muted">Эрсдэл даах чадвар</span><strong id="lvl-ability"></strong><small>бодит нөхцөл: хугацаа, орлого, нөөц</small></div>
+          <div class="level"><span class="muted">Эрсдэл даах хүсэл</span><strong id="lvl-willing"></strong><small>таны өөрийн хэлсэн үг</small></div>
+        </div>
+        <div id="warnings"></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h3>IPS баримт бичиг</h3>
+          <dl class="ips" id="ips-doc"></dl>
+          <p class="hint">Бодит шийдвэр гаргахын өмнө СЗХ-ны зөвшөөрөлтэй хөрөнгө оруулалтын зөвлөхтэй зөвлөлдөнө үү.</p>
+        </div>
+        <div class="card">
+          <h3>Загвар багц</h3>
+          <div class="chart-box"><canvas id="alloc-chart" aria-label="Загвар багцын хуваарилалт" role="img"></canvas></div>
+          <ul class="legend" id="alloc-legend"></ul>
+          <p class="hint">Багцын хувь нь зөвхөн жишээ.</p>
+        </div>
+      </div>
+
+      <div class="card" id="ml-card">
+        <h3>ML загварын эрсдэл даах чадварын оноо</h3>
+        <div id="ml-body"></div>
+      </div>
+    </section>
+
+    <!-- 4. Чат -->
+    <section class="wrap section" aria-labelledby="chat-title">
+      <div class="card">
+        <h2 id="chat-title">Асуулт асуух</h2>
+        <p class="muted">Хариултыг зөвхөн Монголбанк, СЗХ, МХБ, хууль тогтоомж зэрэг эх сурвалжаас өгнө.</p>
+        <div class="chat" id="chat-log" aria-live="polite"></div>
+        <form class="chat-form" id="chat-form">
+          <label class="sr-only" for="chat-input">Асуулт</label>
+          <input id="chat-input" type="text" maxlength="2000" autocomplete="off"
+                 placeholder="Жишээ нь: Хадгаламжийн даатгал хэдэн төгрөг хүртэл вэ?">
+          <button class="btn btn-teal" id="chat-btn" type="submit">Илгээх</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">Энэ нь сургалтын хэрэгсэл бөгөөд хөрөнгө оруулалтын зөвлөгөө биш. Загвар багц нь жишээ.</div>
+  </footer>
+</body>
+</html>
