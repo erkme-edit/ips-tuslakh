@@ -1,4 +1,7 @@
 """Вэб сервер: public/ хавтсыг үндсэн хуудас болгон үйлчилнэ."""
+import logging
+import time
+
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from typing import Literal
@@ -14,6 +17,8 @@ import rag
 import results
 import risk
 import timeouts
+
+log = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="IPS Туслах")
 
@@ -47,16 +52,33 @@ async def with_deadline(fn, seconds: float, *args):
         raise HTTPException(504, "Сервер хугацаандаа амжсангүй. Түр хүлээгээд дахин оролдоно уу.")
 
 
+def is_permanent(e: Exception) -> bool:
+    """4xx (буруу түлхүүр, буруу хүсэлт): дахин оролдоод нэмэргүй, жишээ хариугаар халхлахгүй."""
+    code = getattr(e, "code", None)
+    return isinstance(code, int) and 400 <= code < 500
+
+
 async def gemini_or_fallback(live, fallback, seconds: float, known_error, what: str):
-    """Gemini-г хугацаатай дуудна. Квот дуусах, Gemini ачаалалтай байх (503), хугацаа хэтрэхэд нөөц хариу руу шилжинэ."""
-    try:
-        return await timeouts.run(live, seconds) | {"demo": False}
-    except Exception as e:
-        reason = demo.fallback_reason(e)  # 429 / 500 / 503 / timeout
-        if not reason and isinstance(e, known_error):
-            raise HTTPException(503, str(e))
-        if not reason:
-            raise HTTPException(502, f"{what}: {type(e).__name__}. Түр хүлээгээд дахин оролдоно уу.")
+    """Gemini-г хугацаатай дуудна.
+
+    Квот, ачаалал (503), хугацаа хэтрэх → шууд нөөц хариу. Танигдаагүй алдаа (эвдэрсэн JSON, холболт тасрах г.м.)
+    → нийт хугацаандаа багтааж нэг удаа дахин оролдоно, болохгүй бол нөөц хариу.
+    """
+    deadline = time.monotonic() + seconds
+    for attempt in (1, 2):
+        try:
+            return await timeouts.run(live, max(deadline - time.monotonic(), 0.1)) | {"demo": False}
+        except Exception as e:
+            reason = demo.fallback_reason(e)  # 429 / 500 / 503 / timeout
+            if reason:
+                break
+            if isinstance(e, known_error):
+                raise HTTPException(503, str(e))
+            # Зөвхөн алдааны төрөл: мессежид нь хэрэглэгчийн текст орсон байж болзошгүй тул лог руу бичихгүй
+            log.warning("Gemini алдаа: %s (оролдлого %d)", type(e).__name__, attempt)
+            if is_permanent(e):
+                raise HTTPException(502, f"{what}: {type(e).__name__}. Түр хүлээгээд дахин оролдоно уу.")
+            reason = "Gemini-ийн хариу алдаатай ирлээ"
     return await with_deadline(fallback, config.LOCAL_TIMEOUT_S, reason)
 
 

@@ -57,3 +57,42 @@ def test_real_error_not_hidden(monkeypatch):
     bad = errors.ClientError(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad"}})
     monkeypatch.setattr(extract, "analyze", raiser(bad))
     assert client.post("/analyze", json={"text": "5 жилийн дараа байр авна."}).status_code == 502
+
+
+CASES = [("/analyze", {"text": "5 жилийн дараа байр авна."}, extract, "analyze"),
+         ("/ask", {"question": "Хадгаламжийн даатгал хэдэн төгрөг хүртэл вэ?"}, rag, "ask")]
+UNKNOWN = [ValueError("эвдэрсэн JSON"), httpx.RemoteProtocolError("disconnected"),
+           errors.ServerError(502, {"error": {"code": 502, "status": "BAD_GATEWAY", "message": "bad gateway"}})]
+
+
+@pytest.mark.parametrize("err", UNKNOWN, ids=["json", "disconnect", "502"])
+@pytest.mark.parametrize("url,body,mod,fn", CASES, ids=["analyze", "ask"])
+def test_unknown_error_retried_once_then_fallback(monkeypatch, url, body, mod, fn, err):
+    calls = []
+
+    def f(*a, **kw):
+        calls.append(1)
+        raise err
+    monkeypatch.setattr(mod, fn, f)
+    monkeypatch.setattr(rag, "embed", raiser(err))
+    r = client.post(url, json=body)
+    assert r.status_code == 200 and r.json()["demo"] is True and len(calls) == 2
+
+
+def test_second_try_gives_real_answer(monkeypatch):
+    calls = []
+
+    def f(*a, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("эвдэрсэн JSON")
+        return {"үр_дүн": {}, "нуусан_мэдээлэл": 0}
+    monkeypatch.setattr(extract, "analyze", f)
+    r = client.post("/analyze", json={"text": "байр авна"})
+    assert r.status_code == 200 and r.json()["demo"] is False and len(calls) == 2
+
+
+def test_error_message_text_not_logged(monkeypatch, caplog):
+    monkeypatch.setattr(extract, "analyze", raiser(ValueError("НУУЦ текст")))
+    client.post("/analyze", json={"text": "байр авна"})
+    assert "ValueError" in caplog.text and "НУУЦ" not in caplog.text

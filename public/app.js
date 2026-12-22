@@ -38,7 +38,7 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-async function postJSON(url, body) {
+async function postJSON(url, body, retry = true) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), CLIENT_TIMEOUT_MS);
   let res, data;
@@ -56,6 +56,11 @@ async function postJSON(url, body) {
       : "Сервертэй холбогдож чадсангүй. Интернэтээ шалгаад дахин оролдоно уу.");
   } finally {
     clearTimeout(timer);
+  }
+  // Апп биш, Render-ийн гарц өөрөө 502 өгвөл (detail байхгүй) нэг удаа дахин оролдоно
+  if (res.status === 502 && !data.detail && retry) {
+    await new Promise((r) => setTimeout(r, 1500));
+    return postJSON(url, body, false);
   }
   if (!res.ok) {
     const d = data.detail;
@@ -197,6 +202,7 @@ async function onSubmit(e) {
   }
 
   const btn = $("submit-btn");
+  $("result-section").hidden = true;  // хуучин үр дүн шинэ мэдээллийнх мэт харагдахаас сэргийлнэ
   setBusy(btn, true, "Боловсруулж байна…");
   const stop = showProgress();
   const riskBody = buildRiskBody();

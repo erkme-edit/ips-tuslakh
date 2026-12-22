@@ -63,7 +63,9 @@ with sync_playwright() as p:
 
     def submit(page):
         page.click("#submit-btn")
-        page.wait_for_selector("#result-section:not([hidden])", timeout=120000)
+        # Өмнөх үр дүн дэлгэц дээр үлддэг тул товч дахин идэвхжтэл (шинэ хариу иртэл) хүлээнэ
+        page.wait_for_selector("#submit-btn:not([disabled])", timeout=120000)
+        page.wait_for_selector("#result-section:not([hidden])", timeout=5000)
         page.wait_for_timeout(1000)
 
     # ---------- 1. 3 жишээ профайл ----------
