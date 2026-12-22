@@ -9,9 +9,11 @@ from fastapi.staticfiles import StaticFiles
 import config
 import demo
 import extract
+import ips
 import rag
 import results
 import risk
+import timeouts
 
 app = FastAPI(title="IPS Туслах")
 
@@ -37,19 +39,41 @@ def check_text(text: str, what: str) -> str:
     return text.strip()
 
 
+async def with_deadline(fn, seconds: float, *args):
+    """Дотоод тооцоо (сүлжээгүй). Хугацаа хэтэрвэл 504."""
+    try:
+        return await timeouts.run(fn, seconds, *args)
+    except timeouts.DeadlineExceeded:
+        raise HTTPException(504, "Сервер хугацаандаа амжсангүй. Түр хүлээгээд дахин оролдоно уу.")
+
+
+async def gemini_or_fallback(live, fallback, seconds: float, known_error, what: str):
+    """Gemini-г хугацаатай дуудна. Квот дуусах, Gemini ачаалалтай байх (503), хугацаа хэтрэхэд нөөц хариу руу шилжинэ."""
+    try:
+        return await timeouts.run(live, seconds) | {"demo": False}
+    except Exception as e:
+        reason = demo.fallback_reason(e)  # 429 / 500 / 503 / timeout
+        if not reason and isinstance(e, known_error):
+            raise HTTPException(503, str(e))
+        if not reason:
+            raise HTTPException(502, f"{what}: {type(e).__name__}. Түр хүлээгээд дахин оролдоно уу.")
+    return await with_deadline(fallback, config.LOCAL_TIMEOUT_S, reason)
+
+
 @app.post("/analyze")
-def analyze(req: AnalyzeRequest):
+async def analyze(req: AnalyzeRequest):
     text = check_text(req.text, "Зорилго, нөхцөлийн текст")
     if config.DEMO_MODE:
-        return demo.analyze(text, "DEMO_MODE=true")
-    try:
-        return extract.analyze(text) | {"demo": False}
-    except Exception as e:
-        if demo.is_quota_error(e):  # Gemini-ийн хязгаар → жишээ хариу руу автоматаар шилжинэ
-            return demo.analyze(text, "Gemini-ийн хязгаар (429)")
-        if isinstance(e, extract.ExtractError):
-            raise HTTPException(503, str(e))
-        raise HTTPException(502, f"Gemini-ээс хариу авахад алдаа гарлаа: {e}")
+        return await with_deadline(demo.analyze, config.LOCAL_TIMEOUT_S, text, "DEMO_MODE=true")
+    return await gemini_or_fallback(
+        lambda: extract.analyze(text), lambda why: demo.analyze(text, why),
+        config.ANALYZE_TIMEOUT_S, extract.ExtractError, "Gemini-ээс хариу авахад алдаа гарлаа")
+
+
+@app.post("/ips-plan")
+async def ips_plan(req: ips.PlanRequest):
+    """Дэлгэрэнгүй IPS + үнэт цаасны төрөл. Gemini дуудахгүй: ил тод дүрмээр тооцно."""
+    return await with_deadline(ips.build, config.LOCAL_TIMEOUT_S, req)
 
 
 @app.get("/api/examples")
@@ -73,9 +97,9 @@ class RiskRequest(BaseModel):
 
 
 @app.post("/risk-score")
-def risk_score(req: RiskRequest):
+async def risk_score(req: RiskRequest):
     try:
-        return risk.score(req.model_dump())
+        return await with_deadline(risk.score, config.LOCAL_TIMEOUT_S, req.model_dump())
     except risk.RiskError as e:
         raise HTTPException(503, str(e))
 
@@ -85,18 +109,14 @@ class AskRequest(BaseModel):
 
 
 @app.post("/ask")
-def ask(req: AskRequest):
+async def ask(req: AskRequest):
     q = check_text(req.question, "Асуулт")
     if config.DEMO_MODE:
-        return demo.ask(q, "DEMO_MODE=true")
-    try:
-        return rag.ask(q) | {"demo": False}
-    except Exception as e:
-        if demo.is_quota_error(e):
-            return demo.ask(q, "Gemini-ийн хязгаар (429)")
-        if isinstance(e, rag.RagError):
-            raise HTTPException(503, str(e))
-        raise HTTPException(502, f"Хариулт гаргахад алдаа гарлаа: {e}")
+        return await with_deadline(demo.ask, config.ASK_TIMEOUT_S, q, "DEMO_MODE=true")
+    # Gemini гацсан бол нөөц хариунд дахин embedding дуудахгүй (offline) — эс бөгөөс дахин хүлээнэ
+    return await gemini_or_fallback(
+        lambda: rag.ask(q), lambda why: demo.ask(q, why, offline="timeout" in why),
+        config.ASK_TIMEOUT_S, rag.RagError, "Хариулт гаргахад алдаа гарлаа")
 
 
 @app.get("/results")
@@ -110,4 +130,4 @@ app.mount("/", StaticFiles(directory=config.PUBLIC_DIR, html=True), name="public
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=config.PORT)
+    uvicorn.run(app, host="0.0.0.0", port=config.PORT, timeout_keep_alive=10, timeout_graceful_shutdown=10)

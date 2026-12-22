@@ -63,7 +63,7 @@ with sync_playwright() as p:
 
     def submit(page):
         page.click("#submit-btn")
-        page.wait_for_selector("#result-section:not([hidden])", timeout=60000)
+        page.wait_for_selector("#result-section:not([hidden])", timeout=120000)
         page.wait_for_timeout(1000)
 
     # ---------- 1. 3 жишээ профайл ----------
@@ -77,7 +77,7 @@ with sync_playwright() as p:
         ips_rows = page.locator("#ips-doc > div").count()
         ips_empty = page.evaluate("[...document.querySelectorAll('#ips-doc dd')].some(d => !d.innerText.trim())")
         legend = page.evaluate("[...document.querySelectorAll('#alloc-legend .pct')].map(e => parseInt(e.innerText))")
-        chart_ok = page.evaluate("typeof Chart !== 'undefined' && !!Chart.getChart(document.getElementById('alloc-chart'))")
+        chart_ok = page.evaluate("document.querySelectorAll('#alloc-chart circle').length === document.querySelectorAll('#alloc-legend li').length")
         ml = page.inner_text("#ml-body")
         tag = ex["нэр"]
         if DEMO and ex["id"] in EXPECTED:
@@ -88,6 +88,8 @@ with sync_playwright() as p:
             check(1, f"{tag}: профайл гарсан", badge in {"Хамгаалалттай", "Тэнцвэртэй", "Өсөлтийн"}, badge)
         check(1, f"{tag}: IPS 6 мөр бүгд бөглөгдсөн", ips_rows == 6 and not ips_empty, f"{ips_rows} мөр")
         check(1, f"{tag}: donut chart зурагдсан, нийлбэр 100%", chart_ok and sum(legend) == 100, f"{legend}")
+        secs = page.locator("#sec-list .sec").count()
+        check(1, f"{tag}: үнэт цаасны төрөл, 8 бүлэгтэй дэлгэрэнгүй IPS", secs >= 10 and page.locator("#ips-full section").count() == 8, f"{secs} хэрэгсэл")
         check(1, f"{tag}: ML оноо гарсан", "магадлал" in ml, ml.split("\n")[0][:40])
         page.screenshot(path=str(SHOTS / f"1_example_{i}.png"), full_page=True)
 
@@ -145,7 +147,7 @@ with sync_playwright() as p:
         before = page.locator(".msg-bot:not(.loading)").count()
         page.fill("#chat-input", q)
         page.click("#chat-btn")
-        page.wait_for_function(f"document.querySelectorAll('.msg-bot:not(.loading)').length > {before}", timeout=90000)
+        page.wait_for_function(f"document.querySelectorAll('.msg-bot:not(.loading)').length > {before}", timeout=120000)
         return page.locator(".msg-bot:not(.loading)").last
 
     m = ask("Хадгаламжийн даатгал хэдэн төгрөг хүртэл вэ?")
@@ -206,7 +208,7 @@ with sync_playwright() as p:
             page.wait_for_selector("#result-section:not([hidden])")
             page.fill("#chat-input", "Хадгаламжийн даатгал хэдэн төгрөг хүртэл вэ?")
             page.click("#chat-btn")
-            page.wait_for_selector(".msg-bot:not(.loading)", timeout=90000)
+            page.wait_for_selector(".msg-bot:not(.loading)", timeout=120000)
         page.wait_for_timeout(1200)
         overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         # Хүрээнээс гарсан элементүүд (хүснэгтийн гүйлгэх хайрцгийн доторхоос бусад)

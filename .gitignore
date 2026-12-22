@@ -17,3 +17,6 @@ data/docs/*.pdf
 
 # QA screenshot
 qa/shots/
+
+# Нэгтгэж дууссан шинэчлэлийн эх хавтас (давхардал)
+ips-tuslakh-shinechlel/

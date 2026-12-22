@@ -21,6 +21,23 @@ def is_quota_error(e: Exception) -> bool:
     return getattr(e, "code", None) == 429 or "resource_exhausted" in msg or "quota" in msg
 
 
+def fallback_reason(e: Exception) -> str | None:
+    """Түр зуурын Gemini алдаа бол жишээ хариу руу шилжих шалтгааныг буцаана, бусад үед None.
+
+    429 — квот дууссан; хугацаа хэтэрсэн (504 орно); 500/503 — Google-ийн тал ачаалалтай/түр унасан.
+    """
+    import timeouts
+    if is_quota_error(e):
+        return "Gemini-ийн хязгаар (429)"
+    if timeouts.is_timeout(e):
+        return "Gemini хугацаандаа хариу өгсөнгүй (timeout)"  # app.js, server.py «timeout» үгийг хайдаг
+    code = getattr(e, "code", None)
+    msg = str(e).lower()
+    if code in (500, 503) or "unavailable" in msg or "overloaded" in msg or "high demand" in msg:
+        return f"Gemini түр ачаалалтай ({code or 503})"
+    return None
+
+
 def _norm(t: str) -> str:
     return re.sub(r"\s+", " ", (t or "").strip())
 
@@ -110,14 +127,17 @@ def _corpus(n: int):
 FOUND_MIN = 0.7   # түлхүүр үг: асуултын ховор үгсийн 70%+ нэг хэсэгт байх ёстой
 
 
-def ask(question: str, reason: str) -> dict:
+def ask(question: str, reason: str, offline: bool = False) -> dict:
     import extract
     import rag
     q, _ = extract.redact(question)
     base = {"demo": True, "demo_тэмдэглэл": NOTE, "demo_шалтгаан": reason}
 
     # 1) Embedding хайлт — бодит горимтой ЯГ ИЖИЛ босго (rag.SIM_MIN). LLM дуудахгүй.
+    # offline=True (Gemini гацсан): сүлжээнд дахин гарахгүй, шууд түлхүүр үгээр хайна.
     try:
+        if offline:
+            raise TimeoutError("offline")
         col, n, e_docs, e_metas, e_dists = rag.search(q, 2, attempts=1)
         if not e_dists or rag.similarity(e_dists[0]) < rag.SIM_MIN:
             return rag.not_found(n, e_metas, e_dists) | base | {"demo_эх": "embedding хайлт (босгоос доош)"}

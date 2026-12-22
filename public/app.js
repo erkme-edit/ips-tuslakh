@@ -3,26 +3,28 @@
 
 const $ = (id) => document.getElementById(id);
 
-// Брэнд бүкийн хөрөнгийн ангиллын өнгө
+// Ангиллын өнгө (өнгө ялгах бэрхшээлтэй хүнд шалгасан дараалал)
 const ASSET_COLORS = {
-  "Төгрөгийн хадгаламж": "#1B2A4A",
-  "Долларын хадгаламж": "#475569",
-  "Засгийн газрын бонд": "#0F766E",
-  "Компанийн бонд": "#5EEAD4",
-  "МХБ ТОП-20": "#2563EB",
-  "Алт": "#CA8A04",
+  "Төгрөгийн хадгаламж": "#2459A0",
+  "Долларын хадгаламж": "#0F9D8A",
+  "Засгийн газрын бонд": "#D9742B",
+  "Компанийн бонд": "#7A5CC0",
+  "МХБ ТОП-20": "#C23B5E",
+  "Гадаад индексийн ETF": "#3E8FD0",
+  "Алт": "#B8860B",
+  "Нөөц": "#64748B",
+};
+const PROFILE_TEXT = {
+  "Хамгаалалттай": "Мөнгөө алдахгүй байх нь өсөлтөөс чухал. Хадгаламж, Засгийн газрын бонд голлоно.",
+  "Тэнцвэртэй": "Хагасыг нь тогтвортой хэрэгсэлд, үлдсэнийг өсөлтөд. Дунд зэргийн хэлбэлзлийг тэвчинэ.",
+  "Өсөлтийн": "Урт хугацаанд өсөлт зорино. Багц зарим жилд мэдэгдэхүйц унаж болно.",
 };
 
-// Загвар багц (жишээ)
-const PORTFOLIOS = {
-  "Хамгаалалттай": { "Төгрөгийн хадгаламж": 50, "Засгийн газрын бонд": 30, "Долларын хадгаламж": 10, "МХБ ТОП-20": 5, "Алт": 5 },
-  "Тэнцвэртэй":    { "Төгрөгийн хадгаламж": 25, "Засгийн газрын бонд": 25, "Компанийн бонд": 10, "Долларын хадгаламж": 10, "МХБ ТОП-20": 25, "Алт": 5 },
-  "Өсөлтийн":      { "Төгрөгийн хадгаламж": 10, "Засгийн газрын бонд": 15, "Компанийн бонд": 10, "Долларын хадгаламж": 10, "МХБ ТОП-20": 45, "Алт": 10 },
-};
+// Backend хамгийн ихдээ ~65 секундэд хариулна (config.py). Үүнээс удвал холболт тасарсан гэж үзнэ.
+const CLIENT_TIMEOUT_MS = 75_000;
 
 let examples = [];
 let exampleIdx = 0;
-let chart = null;
 
 // ---------- Туслах ----------
 function el(tag, attrs = {}, ...children) {
@@ -37,12 +39,24 @@ function el(tag, attrs = {}, ...children) {
 }
 
 async function postJSON(url, body) {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), CLIENT_TIMEOUT_MS);
+  let res, data;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+    data = await res.json().catch(() => ({}));
+  } catch {
+    throw new Error(ctl.signal.aborted
+      ? "Сервер хугацаандаа хариу өгсөнгүй. Дахин оролдоно уу."
+      : "Сервертэй холбогдож чадсангүй. Интернэтээ шалгаад дахин оролдоно уу.");
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) {
     const d = data.detail;
     throw new Error(typeof d === "string" ? d : Array.isArray(d) ? "Оруулсан утгаа шалгана уу." : `Алдаа (${res.status})`);
@@ -54,6 +68,14 @@ const num = (id) => {
   const v = $(id).value.trim();
   return v === "" ? null : Number(v);
 };
+const picked = (name) => [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
+const fmtMoney = (v) => `${Math.round(v).toLocaleString("en-US")} ₮`;
+// 4000000 → «4 сая ₮»: олон тэгтэй тоог буруу бичихээс сэргийлнэ
+function sayMoney(v) {
+  if (!v) return "";
+  const [d, w] = v >= 1e9 ? [1e9, "тэрбум"] : v >= 1e6 ? [1e6, "сая"] : v >= 1e3 ? [1e3, "мянга"] : [1, ""];
+  return `${+(v / d).toFixed(2)} ${w} ₮`.replace("  ", " ");
+}
 const fmtPct = (p) => `${Math.round(p * 100)}%`;
 
 function setBusy(btn, busy, label) {
@@ -73,6 +95,9 @@ async function init() {
   $("ips-form").addEventListener("submit", onSubmit);
   $("chat-form").addEventListener("submit", onAsk);
   $("goal-text").addEventListener("input", updateCount);
+  $("print-btn").addEventListener("click", () => window.print());
+  $("ips-form").addEventListener("input", updateForm);
+  updateForm();
 
   try {
     const [health, ex] = await Promise.all([
@@ -93,6 +118,20 @@ function updateCount() {
   c.classList.toggle("near", n > MAX_CHARS * 0.9);
 }
 
+// Дүнг үгээр, нарийвчлалыг хувиар харуулна
+const DETAIL_IDS = ["f-goal", "f-years", "f-initial", "f-monthly", "f-age", "f-income", "f-expense", "f-savings", "f-job"];
+function updateForm() {
+  for (const i of document.querySelectorAll("input.money")) i.parentElement.querySelector(".say").textContent = sayMoney(Number(i.value));
+  const done = DETAIL_IDS.filter((id) => $(id).value !== "").length + (picked("drop").length ? 1 : 0) + (picked("exp").length ? 1 : 0);
+  const total = DETAIL_IDS.length + 2;
+  $("meter-fill").style.width = `${(done / total) * 100}%`;
+  $("meter-label").textContent = done === total ? "Бүрэн" : `${total}-аас ${done} бөглөсөн`;
+}
+
+function setChoice(name, value) {
+  for (const x of document.querySelectorAll(`input[name="${name}"]`)) x.checked = x.value === value;
+}
+
 function fillExample() {
   const ex = examples[exampleIdx % examples.length];
   exampleIdx += 1;
@@ -106,14 +145,27 @@ function fillExample() {
   $("f-home").checked = !!t.байртай;
   $("f-married").checked = !!t.гэрлэсэн;
   if (t.боловсрол) $("f-edu").value = t.боловсрол;
-  $("optional").open = true;
+  $("f-goal").value = t.зорилтот_дүн ?? "";
+  $("f-years").value = t.хугацаа_жил ?? "";
+  $("f-initial").value = t.эхний_дүн ?? "";
+  $("f-monthly").value = t.сарын_нэмэлт ?? "";
+  $("f-expense").value = t.сарын_зарлага ?? "";
+  $("f-job").value = t.ажлын_тогтвортой ?? "";
+  $("f-currency").value = "Төгрөг";
+  $("f-baddebt").checked = false;
+  setChoice("drop", t.уналтад);
+  setChoice("exp", t.туршлага);
+  setChoice("ban", null);
+  for (const id of ["opt-goal", "optional", "opt-risk"]) $(id).open = true;
   updateCount();
+  updateForm();
   $("example-btn").textContent = `Жишээгээр бөглөх (${(exampleIdx - 1) % examples.length + 1}/${examples.length})`;
 }
 
 function resetForm() {
   $("ips-form").reset();
   updateCount();
+  updateForm();
   $("result-section").hidden = true;
   $("form-error").hidden = true;
   exampleIdx = 0;
@@ -135,23 +187,54 @@ async function onSubmit(e) {
     return;
   }
 
+  const bad = [...$("ips-form").querySelectorAll("input[type=number]")].find((i) => !i.checkValidity());
+  if (bad) {
+    bad.closest("details").open = true;
+    err.textContent = `«${bad.labels[0].textContent}» талбарын утгыг шалгана уу. ${bad.validationMessage}`;
+    err.hidden = false;
+    bad.focus();
+    return;
+  }
+
   const btn = $("submit-btn");
   setBusy(btn, true, "Боловсруулж байна…");
+  const stop = showProgress();
   const riskBody = buildRiskBody();
   try {
     const [an, risk] = await Promise.all([
       postJSON("/analyze", { text }),
       riskBody ? postJSON("/risk-score", riskBody).catch((x) => ({ _error: x.message })) : Promise.resolve(null),
     ]);
-    renderResult(an, risk);
+    const plan = await postJSON("/ips-plan", { үр_дүн: an.үр_дүн, нэмэлт: buildDetails() });
+    renderResult(an, risk, plan);
     $("result-section").hidden = false;
     $("result-section").scrollIntoView({ behavior: "smooth" });
   } catch (x) {
     err.textContent = x.message || "Алдаа гарлаа. Дахин оролдоно уу.";
     err.hidden = false;
   } finally {
+    stop();
     setBusy(btn, false);
   }
+}
+
+function showProgress() {
+  const p = $("progress");
+  const steps = [[0, "Зорилгыг тань уншиж байна…"], [6, "Эрсдэл даах чадвар, хүслийг харьцуулж байна…"],
+    [14, "Удаж байна. Сервер сэрж байж магадгүй, хуудсаа бүү хаагаарай."], [30, "Хариу ирэхгүй бол нөөц хариу руу автоматаар шилжинэ."]];
+  p.hidden = false;
+  const timers = steps.map(([s, t]) => setTimeout(() => { p.textContent = t; }, s * 1000));
+  return () => { timers.forEach(clearTimeout); p.hidden = true; p.textContent = ""; };
+}
+
+function buildDetails() {
+  return {
+    нас: num("f-age"), сарын_орлого: num("f-income"), сарын_зарлага: num("f-expense"),
+    нийт_өр: num("f-debt"), хадгаламж: num("f-savings"), зорилтот_дүн: num("f-goal"),
+    эхний_дүн: num("f-initial"), сарын_нэмэлт: num("f-monthly"), хугацаа_жил: num("f-years"),
+    ажлын_тогтвортой: $("f-job").value || null, уналтад: picked("drop")[0] ?? null, туршлага: picked("exp")[0] ?? null,
+    зорилгын_валют: $("f-currency").value, өндөр_хүүтэй_өр: $("f-baddebt").checked, хориг: picked("ban"),
+  };
 }
 
 function buildRiskBody() {
@@ -173,72 +256,153 @@ function reviewFrequency(r) {
   return base + ". Ажил, гэр бүл, орлогод томоохон өөрчлөлт гарвал даруй.";
 }
 
-function renderResult(an, risk) {
-  const r = an.үр_дүн;
-  const profile = r.профайл;
+function renderResult(an, risk, plan) {
+  const r = { ...an.үр_дүн, хугацаа_жил: plan.хугацаа_жил, чадвар: plan.профайл.чадвар, хүсэл: plan.профайл.хүсэл };
+  const profile = plan.профайл.профайл;
 
   // Demo тэмдэглэгээ
   const note = $("analyze-demo");
   note.hidden = !an.demo;
-  if (an.demo) note.textContent = `${an.demo_тэмдэглэл} · ${an.demo_эх}`;
+  if (an.demo) note.textContent = `${an.demo_тэмдэглэл} · ${an.demo_эх}${an.demo_шалтгаан.includes("timeout") ? " · Gemini хугацаандаа хариу өгсөнгүй" : ""}`;
 
-  // Профайлын карт
-  const card = $("profile-card");
-  card.className = `card p-${profile}`;
-  const badge = $("profile-badge");
-  badge.className = `badge badge-${profile}`;
-  badge.textContent = profile;
+  // Профайл
+  $("profile-card").className = `verdict p-${profile}`;
+  $("profile-badge").textContent = profile;
+  $("profile-desc").textContent = PROFILE_TEXT[profile];
   $("lvl-ability").textContent = r.чадвар;
   $("lvl-willing").textContent = r.хүсэл;
 
   // Анхааруулгууд
-  const warns = $("warnings");
-  warns.replaceChildren();
   const list = [];
   if (r.зөрчил) list.push(r.зөрчлийн_тайлбар || "Эрсдэл даах чадвар, хүсэл хоёр зөрж байна.");
-  if (r.чадвар !== r.хүсэл && !r.зөрчил)
-    list.push(`Чадвар (${r.чадвар}) ба хүсэл (${r.хүсэл}) ялгаатай тул профайлыг бага талаар нь сонгосон.`);
-  if (r.хугацаа_жил != null && r.хугацаа_жил <= 3 && profile !== "Хамгаалалттай")
-    list.push(`Таны хугацаа ${r.хугацаа_жил} жил тул хувьцааны их хэмжээний эрсдэл таны зорилгод аюултай байж болно.`);
-  for (const w of list) warns.append(el("div", { class: "warning" }, el("strong", {}, "Анхаар: "), w));
+  if (plan.профайл.өөрчлөгдсөн) list.push(`Текстээс «${plan.профайл.анхны_профайл}» гарсан ч таны тоогоор «${profile}» болгож бууруулав.`);
+  else if (r.чадвар !== r.хүсэл && !r.зөрчил) list.push(`Чадвар (${r.чадвар}) ба хүсэл (${r.хүсэл}) ялгаатай тул профайлыг бага талаар нь сонгосон.`);
+  list.push(...plan.профайл.шалтгаан, ...plan.анхааруулга);
+  $("warnings").replaceChildren(...list.map((w) => el("div", { class: "warning" }, el("strong", {}, "Анхаар: "), w)));
 
-  // IPS баримт бичиг
-  const rows = [
-    ["Зорилго", r.зорилго],
-    ["Хугацаа", r.хугацаа_жил != null ? `${r.хугацаа_жил} жил` : "Тодорхойгүй"],
-    ["Хөрвөх чадвар", `${r.хөрвөх_чадвар} (мөнгөө хэр хурдан бэлэн болгох хэрэгцээ)`],
-    ["Эрсдэл", `Чадвар: ${r.чадвар} · Хүсэл: ${r.хүсэл} → ${profile}`],
-    ["Хязгаарлалт", r.тусгай_хязгаарлалт || "Тусгай хязгаарлалт дурдаагүй"],
-    ["Хянах давтамж", reviewFrequency(r)],
-  ];
-  $("ips-doc").replaceChildren(...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
-
-  renderChart(profile);
+  renderGoal(plan.зорилгын_шалгалт);
+  renderAlloc(plan);
+  renderSecurities(plan);
+  renderDoc(r, plan, profile);
   renderML(risk);
 }
 
-function renderChart(profile) {
-  const mix = PORTFOLIOS[profile];
-  const labels = Object.keys(mix);
-  const values = Object.values(mix);
-  const colors = labels.map((l) => ASSET_COLORS[l]);
+// ---------- Зорилгын шалгалт ----------
+function renderGoal(g) {
+  $("goal-card").hidden = !g;
+  if (!g) return;
+  const need = g.хэрэгтэй_өгөөж;
+  const cell = (label, value, cls = "") => el("div", { class: `goal-cell ${cls}` }, el("span", {}, label), el("strong", {}, value));
+  $("goal-line").replaceChildren(
+    cell("Өөрийн хуримтлал", sayMoney(g.өөрийн_хуримтлал) || "0 ₮"),
+    cell("Зорилтот дүн", sayMoney(g.зорилтот_дүн)),
+    cell("Хэрэгтэй өгөөж, жилд", need == null ? "1000%+" : `${need}%`, `is-${g.код}`));
+  $("goal-verdict").textContent = g.дүгнэлт;
+  $("goal-hint").textContent = `Харьцуулсан лавлах: 12 сарын төгрөгийн хадгаламж, татварын дараа ойролцоогоор ${g.лавлах_хүү_татварын_дараа}%. `
+    + (["эрсдэлтэй", "бодит_бус"].includes(g.код) ? `Энэ хүүгээр хүрэхэд сард ${fmtMoney(g.хэрэгтэй_сарын_хуримтлал)} хуримтлуулна. ` : "")
+    + "Хэрэгтэй өгөөж нь амлалт биш, тооцоо.";
+}
 
-  $("alloc-legend").replaceChildren(...labels.map((l, i) =>
-    el("li", {}, el("span", { class: "sw", style: `background:${colors[i]}` }), l, el("span", { class: "pct" }, `${values[i]}%`))));
+// ---------- Хуваарилалт: SVG donut + зөвшөөрөгдөх хүрээ ----------
+function svg(tag, attrs, ...children) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  n.append(...children);
+  return n;
+}
 
-  if (typeof Chart === "undefined") return; // CDN ачаалагдаагүй бол зөвхөн жагсаалт харагдана
-  if (chart) chart.destroy();
-  chart = new Chart($("alloc-chart"), {
-    type: "doughnut",
-    data: { labels, datasets: [{ data: values, backgroundColor: colors, borderColor: "#fff", borderWidth: 2 }] },
-    options: {
-      cutout: "62%",
-      plugins: {
-        legend: { display: false },
-        tooltip: { callbacks: { label: (c) => ` ${c.label}: ${c.parsed}%` } },
-      },
-    },
+function renderAlloc(plan) {
+  const rows = plan.хуваарилалт;
+  const R = 84, C = 2 * Math.PI * R;
+  const top = svg("text", { x: 110, y: 106, class: "donut-num" }), sub = svg("text", { x: 110, y: 130, class: "donut-sub" });
+  const root = svg("svg", { viewBox: "0 0 220 220", role: "img", "aria-label": "Загвар багц: " + rows.map((a) => `${a.ангилал} ${a.хувь}%`).join(", ") });
+  const rest = () => { top.textContent = plan.хөрөнгө_оруулах_дүн ? sayMoney(plan.хөрөнгө_оруулах_дүн) : "100%"; sub.textContent = plan.хөрөнгө_оруулах_дүн ? "хөрөнгө оруулах" : "багц"; };
+  let at = 0;
+  const hover = (i) => {
+    root.classList.toggle("has-hot", i != null);
+    [...root.querySelectorAll("circle")].forEach((c, k) => c.classList.toggle("hot", k === i));
+    [...$("alloc-legend").children].forEach((l, k) => l.classList.toggle("hot", k === i));
+    if (i == null) return rest();
+    top.textContent = `${rows[i].хувь}%`;
+    sub.textContent = rows[i].ангилал;
+  };
+  rows.forEach((a, i) => {
+    const len = (a.хувь / 100) * C, gap = rows.length > 1 ? 2 : 0;
+    const c = svg("circle", { cx: 110, cy: 110, r: R, fill: "none", stroke: ASSET_COLORS[a.ангилал], "stroke-width": 30,
+      "stroke-dasharray": `${len - gap} ${C - len + gap}`, "stroke-dashoffset": -at, transform: "rotate(-90 110 110)" });
+    c.addEventListener("pointerenter", () => hover(i));
+    c.addEventListener("pointerleave", () => hover(null));
+    root.append(c);
+    at += len;
   });
+  root.append(top, sub);
+  rest();
+  $("alloc-chart").replaceChildren(root);
+
+  const max = Math.max(...rows.map((a) => a.хүрээ[1]));
+  $("alloc-legend").replaceChildren(...rows.map((a, i) => {
+    const [lo, hi] = a.хүрээ, color = ASSET_COLORS[a.ангилал];
+    const li = el("li", {},
+      el("span", { class: "sw", style: `background:${color}` }), el("span", { class: "name" }, a.ангилал),
+      el("span", { class: "amt" }, a.дүн ? fmtMoney(a.дүн) : ""), el("span", { class: "pct" }, `${a.хувь}%`),
+      el("span", { class: "range", title: `Хүрээ ${lo}–${hi}%` },
+        el("i", { class: "band", style: `left:${(lo / max) * 100}%;width:${((hi - lo) / max) * 100}%` }),
+        el("i", { class: "fill", style: `width:${(a.хувь / max) * 100}%;background:${color}` })),
+      el("span", { class: "lim" }, `${lo}–${hi}%`));
+    li.addEventListener("pointerenter", () => hover(i));
+    li.addEventListener("pointerleave", () => hover(null));
+    return li;
+  }));
+  $("alloc-why").replaceChildren(...plan.хуваарилалтын_шалтгаан.map((t) => el("li", {}, t)));
+}
+
+// ---------- Үнэт цаасны төрөл ----------
+const STATUS = { "Тохиромжтой": ["ok", "✓"], "Нөхцөлтэй": ["mid", "!"], "Тохиромжгүй": ["no", "✕"] };
+const RISK = ["", "Маш бага", "Бага", "Дунд", "Өндөр", "Маш өндөр"];
+
+function renderSecurities(plan) {
+  $("sec-card").hidden = false;
+  const groups = Object.keys(STATUS).map((st) => {
+    const items = plan.үнэт_цаас.filter((i) => i.төлөв === st);
+    if (!items.length) return null;
+    const [cls, icon] = STATUS[st];
+    return el("section", { class: `sec-group g-${cls}` },
+      el("h3", {}, el("span", { class: "st", "aria-hidden": "true" }, icon), st),
+      ...items.map((i) => securityRow(i, cls)));
+  });
+  $("sec-list").replaceChildren(...groups.filter(Boolean));
+  const m = plan.лавлах;
+  $("sec-src").textContent = `Лавлах тоог ${m.шинэчилсэн}-нд шалгасан: бодлогын хүү ${m.бодлогын_хүү.утга}% (${m.бодлогын_хүү.огноо}), инфляц ${m.инфляц.утга}% (${m.инфляц.огноо}). Өнгөрсөн хүү ирээдүйн өгөөжийг амлахгүй.`;
+}
+
+function securityRow(i, cls) {
+  const kv = (k, v) => (v ? el("div", {}, el("dt", {}, k), el("dd", {}, v)) : null);
+  const ref = i.лавлах && i.холбоос ? el("a", { href: i.холбоос, target: "_blank", rel: "noopener" }, i.лавлах) : i.лавлах;
+  const share = i.хувь ? `${i.хувь}%` : i.id === "demand" ? "Нөөц" : "";
+  return el("details", { class: "sec" },
+    el("summary", {},
+      el("span", { class: "sw", style: `background:${cls === "no" ? "#CBD5E1" : ASSET_COLORS[i.ангилал] || "#CBD5E1"}` }),
+      el("span", { class: "sec-name" }, i.нэр, el("small", {}, cls === "ok" ? i.юу : i.шалтгаан[0])),
+      el("span", { class: "sec-pct" }, share, i.дүн ? el("small", {}, fmtMoney(i.дүн)) : null)),
+    el("dl", { class: "sec-more" }, kv("Юу вэ", i.юу), kv("Яагаад", i.шалтгаан.join(" ")), kv("Гол эрсдэл", i.эрсдэлүүд),
+      kv("Эрсдэлийн түвшин", `${RISK[i.эрсдэл]} (${i.эрсдэл}/5)`), kv("Хөрвөх чадвар", i.хөрвөх), kv("Хаанаас", i.хаанаас), kv("Лавлах хүү, үзүүлэлт", ref)));
+}
+
+// ---------- Баримт бичиг ----------
+function renderDoc(r, plan, profile) {
+  $("doc-date").textContent = `Боловсруулсан огноо: ${plan.огноо}`;
+  const row = ([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v));
+  $("ips-doc").replaceChildren(...[
+    ["Зорилго", r.зорилго],
+    ["Хугацаа", r.хугацаа_жил != null ? `${r.хугацаа_жил} жил` : "Тодорхойгүй"],
+    ["Хөрвөх чадвар", `${r.хөрвөх_чадвар} (мөнгөө хэр хурдан бэлэн болгох хэрэгцээ)`],
+    ["Эрсдэл", `Чадвар: ${r.чадвар}, хүсэл: ${r.хүсэл}. Профайл: ${profile}`],
+    ["Хязгаарлалт", r.тусгай_хязгаарлалт || "Тусгай хязгаарлалт дурдаагүй"],
+    ["Хянах давтамж", reviewFrequency(r)],
+  ].map(row));
+  $("ips-full").replaceChildren(...plan.баримт.map((s, i) =>
+    el("section", {}, el("h3", {}, `${i + 1}. ${s.гарчиг}`), el("dl", { class: "ips" }, ...s.мөр.map(row)))));
+  $("ips-steps").replaceChildren(el("h3", {}, "Дараагийн алхмууд"), el("ol", {}, ...plan.алхам.map((t) => el("li", {}, t))));
 }
 
 function renderML(risk) {
@@ -246,7 +410,7 @@ function renderML(risk) {
   body.replaceChildren();
   body.classList.remove("ml-gray");
   if (!risk) {
-    body.append(el("p", { class: "muted" }, "Нас, сарын орлогоо «Нэмэлт мэдээлэл» хэсэгт бөглөвөл ML загварын оноо гарна."));
+    body.append(el("p", { class: "muted" }, "Нас, сарын орлогоо «Санхүүгийн байдал» хэсэгт бөглөвөл ML загварын оноо гарна."));
     return;
   }
   if (risk._error) {
@@ -258,7 +422,7 @@ function renderML(risk) {
   if (gray) {
     // Найдваргүй үед оноог саарал харуулж, текстэн дэх (LLM) профайлыг гол болгоно
     body.append(el("div", { class: "warning" }, el("strong", {}, "Анхаар: "),
-      `${risk.тайлбар}. Дээрх «Таны IPS» профайлыг гол болгоно уу.`));
+      `${risk.тайлбар}. Дээрх «Таны профайл»-ыг гол болгоно уу.`));
   }
   body.append(el("div", { class: "ml-row" },
     el("span", { class: "ml-class" }, risk.ангилал),
